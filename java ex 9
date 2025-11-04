@@ -1,0 +1,105 @@
+import org.hibernate.*;
+import org.hibernate.cfg.Configuration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.*;
+import org.springframework.orm.hibernate5.HibernateTransactionManager;
+import org.springframework.stereotype.*;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.persistence.*;
+
+@Entity
+class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+    private String name;
+    private double balance;
+
+    public Student() {}
+    public Student(String name, double balance) { this.name = name; this.balance = balance; }
+
+    // Getters and Setters
+    public int getId() { return id; }
+    public String getName() { return name; }
+    public double getBalance() { return balance; }
+    public void setName(String name) { this.name = name; }
+    public void setBalance(double balance) { this.balance = balance; }
+
+    @Override
+    public String toString() { return id + " - " + name + " (Balance: " + balance + ")"; }
+}
+
+@Repository
+class StudentDAO {
+    @Autowired
+    private SessionFactory sessionFactory;
+
+    public void save(Student s) { sessionFactory.getCurrentSession().save(s); }
+    public Student get(int id) { return sessionFactory.getCurrentSession().get(Student.class, id); }
+    public void update(Student s) { sessionFactory.getCurrentSession().update(s); }
+}
+
+@Service
+class FeeService {
+    @Autowired
+    private StudentDAO dao;
+
+    @Transactional
+    public void payFee(int id, double amount) {
+        Student s = dao.get(id);
+        s.setBalance(s.getBalance() + amount);
+        dao.update(s);
+        System.out.println("Fee paid successfully! New balance: " + s.getBalance());
+    }
+
+    @Transactional
+    public void refundFee(int id, double amount) {
+        Student s = dao.get(id);
+        if (s.getBalance() < amount)
+            throw new RuntimeException("Insufficient balance!");
+        s.setBalance(s.getBalance() - amount);
+        dao.update(s);
+        System.out.println("Refund successful! New balance: " + s.getBalance());
+    }
+}
+
+@Configuration
+@ComponentScan(basePackages = "")
+@EnableTransactionManagement
+class AppConfig {
+    @Bean
+    public SessionFactory sessionFactory() {
+        return new Configuration()
+                .configure("hibernate.cfg.xml") // make sure this file exists in classpath
+                .addAnnotatedClass(Student.class)
+                .buildSessionFactory();
+    }
+
+    @Bean
+    public HibernateTransactionManager txManager(SessionFactory sf) {
+        return new HibernateTransactionManager(sf);
+    }
+}
+
+public class MainApp {
+    public static void main(String[] args) {
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(AppConfig.class);
+        SessionFactory sf = ctx.getBean(SessionFactory.class);
+
+        FeeService service = ctx.getBean(FeeService.class);
+        Session session = sf.getCurrentSession();
+
+        session.beginTransaction();
+        Student s1 = new Student("Riya Sharma", 0);
+        session.save(s1);
+        session.getTransaction().commit();
+
+        // Pay and refund operations
+        service.payFee(s1.getId(), 1000);
+        service.refundFee(s1.getId(), 500);
+
+        ctx.close();
+    }
+}
